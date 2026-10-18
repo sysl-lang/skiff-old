@@ -125,6 +125,9 @@ struct StreamBuffer[const N: usize]
     private at(*self, i: usize) -> usize = if i >= N then i - N else i
 
     // Copy what fits of `data`, from index `from` on, to the end of the ring. Answers how many bytes.
+    // `data` is never the ring's own storage: a task's buffer, checked against its map when the task is
+    // unprivileged, or a message's prefix on the stack.
+    @disjoint(data)
     private fill(*self, data: []const u8, from: usize) -> usize
         var n: usize = 0
         while from + n < data.len && self.len < N
@@ -133,7 +136,9 @@ struct StreamBuffer[const N: usize]
             n += 1
         n
 
-    // Move what fits of the oldest bytes into `buf`. Answers how many bytes.
+    // Move what fits of the oldest bytes into `buf`, which is never the ring's own storage. Answers how
+    // many bytes.
+    @disjoint(buf)
     private drain(*self, buf: []u8) -> usize
         var n: usize = 0
         while n < buf.len && self.len > 0

@@ -513,5 +513,85 @@ A finding is fixed in sysl, and the entry then says which release fixed it.
   pattern is an error (modules.md, the `static val limit` example) is about a name the pattern's file
   can see; patterns.md says a bare name that is neither a nullary variant nor a constant binds. A name
   out of scope in `one.sysl` should leave `Some(a)` a binding.
-- **Status:** open, reported for 0.1.1.
-- **What skiff does:** the timer tests name their timers `ta`, `tb`, `tc`.
+- **Status:** fixed in 0.1.2.
+- **What skiff does:** the timer tests name their timers `a`, `b`, `c`, `d` again (sysl 0.2.4).
+
+## 13. `x with { … }` on a bitfield struct with volatile fields keeps its temporary volatile
+
+- **What was being written:** the SCB's SHCSR as a `@packed` bitfield struct with `volatile` fields,
+  its three fault enables set in one read-modify-write (`arch/armv7m/start.sysl`).
+- **Shortest input** (`sysl build-c . --target thumbv7em-freestanding`, sysl 0.2.4):
+
+  ```sysl
+  @packed
+  struct Shcsr
+      memfaultact: volatile u1
+      busfaultact: volatile u1
+      _: volatile u14
+      memfaultena: volatile u1
+      busfaultena: volatile u1
+      usgfaultena: volatile u1
+      _: volatile u13
+
+  struct Block
+      shcsr: Shcsr
+
+  @export("three_fields")
+  three_fields(p: *Block)
+      p.shcsr = p.shcsr with { memfaultena = 1, busfaultena = 1, usgfaultena = 1 }
+  ```
+
+  ```
+  ldr r1, [r0, #0]      the register, once
+  str r1, [sp, #0]
+  ldr r1, [sp, #0]
+  orr.w r1, r1, #65536
+  str r1, [sp, #0]      ... a volatile load and store of the stack slot per field ...
+  ldr r1, [sp, #0]
+  str r1, [r0, #0]      the register, once
+  ```
+
+  `Ctrl::Bits(0) with { enable = 1, privdefena = 1 }` stored into a volatile-field register does the
+  same: the constant goes through a volatile stack slot field by field instead of being folded.
+- **What the reference says:** memory.md, "`volatile u32` is the type of *storage*, and this is a
+  value — what a read of a volatile place hands back is an ordinary `u32`"; attributes.md, a bitfield's
+  `volatile` "means a volatile access of the container". The device sees exactly one load and one
+  store, as it should; the copy `with` works on is a value and should be an ordinary one, folded and
+  kept in a register.
+- **Status:** accepted by `sysl` 2026-10-18 as a codegen bug; ships in 0.3.0.
+- **What skiff does:** nothing; the code is correct and is what it would be after the fix.
+
+## 14. `@disjoint` naming `self` is refused with a message about an empty list
+
+- **What was being written:** `StreamBuffer.fill(*self, data: []const u8, from)` and `drain(*self,
+  buf)` (`kernel/stream.sysl`), promising the optimizer the task's buffer is never the ring itself.
+- **Shortest input** (sysl 0.2.4):
+
+  ```sysl
+  struct Ring
+      bytes: [8]u8
+      len: usize
+
+  impl Ring
+      @disjoint(self, data)
+      fill(*self, data: []const u8)
+          for i in 0..<data.len
+              self.bytes[i] = data[i]
+  ```
+
+  ```
+  error: '@disjoint' names the pointer and slice parameters whose memory nothing else reaches while a
+  call runs, in parentheses — '@disjoint(y, x)'. There is no empty form: a function whose parameters
+  may overlap says so by not writing the annotation
+  ```
+
+  pointing at `self`.
+- **What the reference says:** attributes.md § `@disjoint`: it "names pointers and views: `*T`,
+  `&T`, `[]T` and `[]const T`", and a name that is not a parameter "is refused where it is written".
+  `*self` is a `*T`. Either `self` may be named, or the refusal should say a receiver is not a named
+  parameter; the message about an empty form describes neither.
+- **Status:** accepted by `sysl` 2026-10-18: the message is fixed in 0.3.0. Whether a receiver may be
+  named is a design question for the user.
+- **What skiff does:** `@disjoint(data)` and `@disjoint(buf)`, which by the same section already keep
+  the view apart from "any other pointer the body uses", `self` included: the promise wanted, spelled
+  as the reference spells it.

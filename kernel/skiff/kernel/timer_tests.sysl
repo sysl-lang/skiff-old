@@ -73,10 +73,10 @@ private stop_self(t: *Timer) -> unit
     val _ = t.stop(0)
 
 private var idle_wake: Timer = Timer("nothing", 1, false, &record, false, 0, null)
-private var ta: Timer = Timer("a", 30, false, &record, false, 0, null)
-private var tb: Timer = Timer("b", 10, false, &record, false, 0, null)
-private var tc: Timer = Timer("c", 20, false, &record, false, 0, null)
-private var td: Timer = Timer("d", 20, false, &record, false, 0, null)
+private var a: Timer = Timer("a", 30, false, &record, false, 0, null)
+private var b: Timer = Timer("b", 10, false, &record, false, 0, null)
+private var c: Timer = Timer("c", 20, false, &record, false, 0, null)
+private var d: Timer = Timer("d", 20, false, &record, false, 0, null)
 private var tr: Timer = Timer("r", 5, true, &record, false, 0, null)
 private var selfish: Timer = Timer("selfish", 5, true, &stop_self, false, 0, null)
 
@@ -108,10 +108,10 @@ private fired(name: string) -> [8]u32
 @test("several timers expire soonest first, each on its tick, in the service and never in the tick")
 several_in_order()
     setup([2])
-    assert(ta.start(0), "a sent")
-    assert(tb.start(0), "b sent")
-    assert(tc.start(0), "c sent")
-    assert(td.start(0), "d sent")
+    assert(a.start(0), "a sent")
+    assert(b.start(0), "b sent")
+    assert(c.start(0), "c sent")
+    assert(d.start(0), "d sent")
     serve_until(40)
     assert_eq(fire_count, 4)
     assert(fires[0].name == "b" && fires[0].tick == 10, "b first, on 10")
@@ -121,20 +121,20 @@ several_in_order()
     for i in 0..<4
         assert(!fires[i].in_tick, "not in the tick interrupt")
         assert_eq(fires[i].task, 0)
-    assert(!ta.is_active() && !tb.is_active(), "one-shots are done")
+    assert(!a.is_active() && !b.is_active(), "one-shots are done")
     assert_eq(clock.masks, 0)
 
 @test("a one-shot timer expires once; an auto-reload timer every period, and stays active")
 one_shot_and_reload()
     setup([2])
-    tb.period = 5
-    assert(tb.start(0), "b sent")
+    b.period = 5
+    assert(b.start(0), "b sent")
     assert(tr.start(0), "r sent")
     assert(!tr.is_active(), "not active until the service has the command")
     serve_until(22)
     assert(fired("b") == [5, 0, 0, 0, 0, 0, 0, 0], "b once, on 5")
     assert(fired("r") == [5, 10, 15, 20, 0, 0, 0, 0], "r every 5 ticks")
-    assert(!tb.is_active(), "b is done")
+    assert(!b.is_active(), "b is done")
     assert(tr.is_active(), "r carries on")
     assert_eq(tr.expiry, 25)
 
@@ -153,7 +153,7 @@ reload_does_not_drift()
 counts_from_sending()
     setup([2])
     sleep(4)
-    assert(tb.start(0), "sent on tick 4")
+    assert(b.start(0), "sent on tick 4")
     sleep(3)
     serve_until(20)
     assert(fired("b") == [14, 0, 0, 0, 0, 0, 0, 0], "4 + 10")
@@ -161,17 +161,17 @@ counts_from_sending()
 @test("a timer stopped before it expires is never called; stopping an inactive timer does nothing")
 stop_before_expiry()
     setup([2])
-    tb.reload = true
-    assert(tb.start(0), "b sent")
-    assert(tc.start(0), "c sent")
+    b.reload = true
+    assert(b.start(0), "b sent")
+    assert(c.start(0), "c sent")
     serve_until(5)
-    assert(tb.is_active() && tc.is_active(), "both running")
-    assert(tb.stop(0), "b stop sent")
-    assert(tc.stop(0), "c stop sent")
-    assert(ta.stop(0), "a, never started, stop sent")
+    assert(b.is_active() && c.is_active(), "both running")
+    assert(b.stop(0), "b stop sent")
+    assert(c.stop(0), "c stop sent")
+    assert(a.stop(0), "a, never started, stop sent")
     serve_until(50)
     assert_eq(fire_count, 0)
-    assert(!ta.is_active() && !tb.is_active() && !tc.is_active(), "none active")
+    assert(!a.is_active() && !b.is_active() && !c.is_active(), "none active")
 
 @test("a callback may stop its own auto-reload timer")
 callback_stops_itself()
@@ -184,9 +184,9 @@ callback_stops_itself()
 @test("reset starts an active timer again from the tick it was sent on")
 reset_restarts()
     setup([2])
-    assert(tb.start(0), "sent")
+    assert(b.start(0), "sent")
     serve_until(6)
-    assert(tb.reset(0), "reset on 6")
+    assert(b.reset(0), "reset on 6")
     serve_until(30)
     assert(fired("b") == [16, 0, 0, 0, 0, 0, 0, 0], "6 + 10, and never 10")
 
@@ -197,13 +197,13 @@ period_change()
     assert(tr.start(0), "r sent")
     serve_until(13)
     assert(tr.change_period(4, 0), "r to 4 on 13")
-    ta.period = 100
-    assert(ta.change_period(3, 0), "dormant a to 3 on 13")
+    a.period = 100
+    assert(a.change_period(3, 0), "dormant a to 3 on 13")
     serve_until(26)
     assert(fired("r") == [10, 17, 21, 25, 0, 0, 0, 0], "10, then 13 + 4 and every 4")
     assert(fired("a") == [16, 0, 0, 0, 0, 0, 0, 0], "a started by the change, once")
     assert_eq(tr.period, 4)
-    assert_eq(ta.period, 3)
+    assert_eq(a.period, 3)
 
 @test("a period of 0 is refused when it is asked for", should_trap: "skiff: a timer's period must be above 0")
 period_zero_refused()
@@ -213,27 +213,27 @@ period_zero_refused()
 @test("a timer whose period is 0 is refused when started", should_trap: "skiff: a timer's period must be above 0")
 start_period_zero_refused()
     setup([2])
-    tb.period = 0
-    assert(tb.start(0), "sent")
+    b.period = 0
+    assert(b.start(0), "sent")
     serve_until(5)
 
 @test("expiries, waits and auto-reloads compare modulo 2^32, across the wrap")
 across_the_wrap()
     var list = TimerList(null)
     val now: u32 = 0xffff_fff0
-    ta.expiry = now + 0x20
-    tb.expiry = now + 0x8
-    ta.active = true
-    tb.active = true
-    list.insert(&ta, now)
-    list.insert(&tb, now)
-    assert(list.head == &tb, "b, due before the wrap, first")
+    a.expiry = now + 0x20
+    b.expiry = now + 0x8
+    a.active = true
+    b.active = true
+    list.insert(&a, now)
+    list.insert(&b, now)
+    assert(list.head == &b, "b, due before the wrap, first")
     assert_eq(list.wait_from(now), 8)
     assert(list.take_due(0xffff_fff7) == null, "nothing due yet")
-    assert(list.take_due(0xffff_fff8) == &tb, "b due on 0xfffffff8")
+    assert(list.take_due(0xffff_fff8) == &b, "b due on 0xfffffff8")
     assert_eq(list.wait_from(0xffff_fff8), 0x18)
     assert(list.take_due(0x0f) == null, "a not due on 0x0f, after the wrap")
-    assert(list.take_due(0x10) == &ta, "a due on 0x10")
+    assert(list.take_due(0x10) == &a, "a due on 0x10")
     assert_eq(list.wait_from(0x10), FOREVER)
     tr.period = 0x10
     list.apply(TimerCommand(TimerOp.Start, &tr, 0xffff_fffc, 0))
@@ -250,11 +250,11 @@ across_the_wrap()
 full_queue()
     setup([1])
     for _ in 0..<TIMER_QUEUE_LENGTH
-        assert(ta.start(0), "room")
-    assert(!ta.start(0), "full")
-    assert(!ta.start_from_isr(), "full, from an interrupt")
+        assert(a.start(0), "room")
+    assert(!a.start(0), "full")
+    assert(!a.start_from_isr(), "full, from an interrupt")
     assert_eq(ticks(), 0)
-    assert(!ta.stop(5), "still full after 5 ticks")
+    assert(!a.stop(5), "still full after 5 ticks")
     assert_eq(ticks(), 5)
     assert_eq(clock.masks, 0)
 
@@ -265,10 +265,10 @@ private take_one() -> unit
 waits_for_room()
     setup([1])
     for _ in 0..<TIMER_QUEUE_LENGTH
-        assert(ta.start(0), "room")
+        assert(a.start(0), "room")
     clock.hook_at = 3
     clock.hook = &take_one
-    assert(tb.start(10), "sent once there was room")
+    assert(b.start(10), "sent once there was room")
     assert_eq(ticks(), 3)
 
 @test("from an interrupt, a command wakes the service and asks for a switch if it outranks the task")
@@ -277,11 +277,11 @@ from_isr_wakes_the_service()
     scheduler.running = 1
     scheduler.block(0, wait_key(&timer_commands, 0), FOREVER)
     scheduler.running = 0
-    assert(tb.start_from_isr(), "sent")
+    assert(b.start_from_isr(), "sent")
     assert(scheduler.tasks[1].state == TaskState.Ready, "the service is woken")
     assert_eq(clock.switches, 1)
     assert_eq(ticks(), 0)
-    assert(tc.stop_from_isr() && tc.reset_from_isr() && tc.change_period_from_isr(4), "all three sent")
+    assert(c.stop_from_isr() && c.reset_from_isr() && c.change_period_from_isr(4), "all three sent")
     assert_eq(timer_commands.len, 4)
 
 @test("from an interrupt, a command that wakes a lower-priority service asks for no switch")
@@ -290,6 +290,6 @@ from_isr_lower_service()
     scheduler.running = 1
     scheduler.block(0, wait_key(&timer_commands, 0), FOREVER)
     scheduler.running = 0
-    assert(tb.start_from_isr(), "sent")
+    assert(b.start_from_isr(), "sent")
     assert(scheduler.tasks[1].state == TaskState.Ready, "the service is woken")
     assert_eq(clock.switches, 0)
