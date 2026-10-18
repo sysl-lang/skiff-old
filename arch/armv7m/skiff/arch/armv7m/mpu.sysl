@@ -2,6 +2,7 @@ module skiff.arch.armv7m
 
 import sysl.slices.align_up
 import skiff.arch.pmsa
+import skiff.arch.pmsa.{MpuCtrl, MpuType, V7Rasr, V7Rbar}
 import skiff.kernel.{Isolation, Protection, Region, RegionError, Slot}
 
 // The Armv7-M memory protection unit (PMSAv7, Architecture Reference Manual B3.5) as the kernel's
@@ -26,29 +27,26 @@ import skiff.kernel.{Isolation, Protection, Region, RegionError, Slot}
 // stack can still write below its stack unseen. The guard catches a push, a call or an exception frame
 // that runs off the end, which is how a stack almost always overflows.
 private[armv7m] struct Mpu
-    kind: volatile u32          // 0xE000_ED90 MPU_TYPE: how many regions
-    ctrl: volatile u32          // 0x94
+    kind: MpuType               // 0xE000_ED90 MPU_TYPE: how many regions
+    ctrl: MpuCtrl               // 0x94
     rnr: volatile u32           // 0x98 region number
-    rbar: volatile u32          // 0x9c region base address
-    rasr: volatile u32          // 0xa0 region attributes and size
+    rbar: volatile u32          // 0x9c region base address (`V7Rbar`)
+    rasr: volatile u32          // 0xa0 region attributes and size (`V7Rasr`)
 
 @assert(offsetof(Mpu, rasr) == 0x10, "MPU_RASR is at 0xE000EDA0")
 
 private const MPU: usize = 0xE000_ED90
 private mpu() -> *Mpu = ptr_cast(MPU)
 
-private const CTRL_ENABLE: u32 = 1 << 0
-private const CTRL_PRIVDEFENA: u32 = 1 << 2
-
-private const RBAR_VALID: u32 = 1 << 4      // take the region number from RBAR's low bits
-private const RASR_ENABLE: u32 = 1 << 0
-private const RASR_XN: u32 = 1 << 28        // never execute
-// AP = 0b000 in bits 24-26: no access at all, which is what both guards want.
-
 private const MAP_REGIONS: u32 = 6
-private const STACK_REGION: u32 = 6
-private const NULL_REGION: u32 = 7
-private const REGIONS_NEEDED: u32 = 8
+private const STACK_REGION: u4 = 6
+private const NULL_REGION: u4 = 7
+private const REGIONS_NEEDED: u8 = 8
+
+// Make `region` a guard of `bytes` at `base`: never executed, and with AP 000 no access at all.
+private set_guard(m: *Mpu, region: u4, base: usize, bytes: usize)
+    m.rbar = (V7Rbar::Bits(u32(base)) with { valid = 1, region = region }).bits
+    m.rasr = (V7Rasr::Bits(0) with { xn = 1, size = size_field(bytes), enable = 1 }).bits
 
 // How much of the address space from zero faults on any access.
 const NULL_GUARD_BYTES: usize = 256
@@ -58,11 +56,11 @@ const STACK_GUARD_BYTES: usize = 64
 
 // RASR's SIZE field for a region of `bytes`, a power of two of at least 32: the region is
 // 2^(SIZE + 1) bytes.
-private size_field(bytes: usize) -> u32
+private size_field(bytes: usize) -> u5
     var log: u32 = 0
     while (1usize << log) < bytes
         log += 1
-    (log - 1) << 1
+    u5(log - 1)
 
 // Where a stack starting at `stack` has its guard.
 private[armv7m] stack_guard(stack: usize) -> usize
@@ -77,9 +75,7 @@ impl Protection for Protector
     guard(*self, base: usize, bytes: usize)
         val g = stack_guard(base)
         if g + STACK_GUARD_BYTES > base + bytes then panic("skiff: a task stack too small for its guard")
-        val m = mpu()
-        m.rbar = u32(g) | RBAR_VALID | STACK_REGION
-        m.rasr = RASR_XN | size_field(STACK_GUARD_BYTES) | RASR_ENABLE
+        set_guard(mpu(), STACK_REGION, g, STACK_GUARD_BYTES)
 
     // The guard and the bytes below it, up to the first 64-byte boundary.
     reserved(*self, base: usize, bytes: usize) -> usize = stack_guard(base) + STACK_GUARD_BYTES - base
@@ -98,7 +94,7 @@ impl Isolation for Isolator
         val m = mpu()
         for k in 0u32..<MAP_REGIONS
             if usize(k) < map.len
-                m.rbar = map[usize(k)].first | RBAR_VALID | k
+                m.rbar = (V7Rbar::Bits(map[usize(k)].first) with { valid = 1, region = u4(k) }).bits
                 m.rasr = map[usize(k)].second
             else
                 m.rnr = k
@@ -110,15 +106,14 @@ impl Isolation for Isolator
 // runs unprivileged.
 enable_protection()
     val m = mpu()
-    if ((m.kind >> 8) & 0xff) < REGIONS_NEEDED then panic("skiff: this core's MPU has fewer than eight regions")
+    if m.kind.dregion < REGIONS_NEEDED then panic("skiff: this core's MPU has fewer than eight regions")
     for k in 0u32..<MAP_REGIONS
         m.rnr = k
         m.rasr = 0
-    m.rbar = RBAR_VALID | NULL_REGION
-    m.rasr = RASR_XN | size_field(NULL_GUARD_BYTES) | RASR_ENABLE
-    m.rnr = STACK_REGION
+    set_guard(m, NULL_REGION, 0, NULL_GUARD_BYTES)
+    m.rnr = u32(STACK_REGION)
     m.rasr = 0
-    m.ctrl = CTRL_PRIVDEFENA | CTRL_ENABLE
+    m.ctrl = MpuCtrl::Bits(0) with { privdefena = 1, enable = 1 }
     barrier()
 
 // Make the MPU's new regions hold for the next instruction.
@@ -130,4 +125,4 @@ private barrier()
         [x86_64, aarch64, riscv64, riscv32, craft, wasm32] unavailable "skiff.arch.armv7m is for Armv7-M cores"
 
 // Whether the MPU is on.
-private[armv7m] protection_on() -> bool = (mpu().ctrl & CTRL_ENABLE) != 0
+private[armv7m] protection_on() -> bool = mpu().ctrl.enable == 1

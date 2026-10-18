@@ -77,3 +77,21 @@ v8_refusals()
     assert_eq(refused(encode_v8(Region(0x3000_0000, 48, Access.ReadWrite))), RegionError.Unaligned)
     assert_eq(refused(encode_v8(Region(0x3000_0000, 0, Access.ReadWrite))), RegionError.Empty)
     assert_eq(refused(encode_v8(Region(0xffff_ffe0, 64, Access.ReadWrite))), RegionError.Wraps)
+
+@test("the register formats put each field at the bits the architecture manuals give")
+register_formats()
+    // MPU_TYPE of a unit with eight data regions: DREGION is bits 8-15.
+    assert_eq(MpuType::Bits(0x0800).dregion, 8)
+    // MPU_CTRL with PRIVDEFENA and ENABLE.
+    assert_eq((MpuCtrl::Bits(0) with { privdefena = 1, enable = 1 }).bits, 0x5)
+    // PMSAv7 RBAR: the region number in bits 0-3, VALID bit 4, the base above.
+    assert_eq((V7Rbar::Bits(0x2000_0400) with { valid = 1, region = 6 }).bits, 0x2000_0416)
+    // PMSAv7 RASR: SIZE bits 1-5, SRD 8-15, B 16, C 17, S 18, TEX 19-21, AP 24-26, XN 28.
+    assert_eq((V7Rasr::Bits(0) with { size = 4, enable = 1 }).bits, 0x9)
+    assert_eq((V7Rasr::Bits(0) with { srd = 0x81 }).bits, 0x8100)
+    assert_eq((V7Rasr::Bits(0) with { b = 1, c = 1, s = 1, tex = 0b111 }).bits, 0x3f_0000)
+    assert_eq((V7Rasr::Bits(0) with { ap = 0b111, xn = 1 }).bits, 0x1700_0000)
+    // PMSAv8 RBAR: XN bit 0, AP 1-2, SH 3-4; RLAR: EN bit 0, ATTRINDX 1-3, the limit from bit 5.
+    assert_eq((V8Rbar::Bits(0x3000_0000) with { xn = 1, ap = 0b11, sh = 0b11 }).bits, 0x3000_001f)
+    assert_eq((V8Rlar::Bits(0x3000_ffe0) with { enable = 1, attrindx = 0b111 }).bits, 0x3000_ffef)
+    assert_eq(V8Rlar::Bits(0x3000_ffe0).limit, 0x180_07ff)

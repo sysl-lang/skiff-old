@@ -116,7 +116,7 @@ private const CONTROL_NPRIV: u32 = 1 << 0
 
 // The priority SysTick and PendSV run at: the lowest there is. Only the top bits a core implements are
 // kept, so 0xff reads back as its lowest level whatever that is.
-private const KERNEL_HANDLER_PRIORITY: u32 = 0xff
+private const KERNEL_HANDLER_PRIORITY: u8 = 0xff
 
 // What `mask` raises BASEPRI to: high enough to hold off the kernel's handlers on a core with as few
 // as two priority bits, low enough to leave priority 0 (faults' level, SVC's, and the chip's urgent
@@ -128,8 +128,6 @@ private[armv7m] const EXC_RETURN_THREAD_PSP: u32 = 0xffff_fffd
 
 // xPSR with only the Thumb bit set, the only state a new task's frame needs.
 private[armv7m] const XPSR_THUMB: u32 = 1 << 24
-
-private const ICSR_PENDSVSET: u32 = 1 << 28
 
 // The core as the kernel's port.
 struct Cortex
@@ -154,10 +152,11 @@ impl Port for Cortex
         usize(&stack[top])
 
     request_switch(*self)
-        scb().icsr = ICSR_PENDSVSET
+        scb().icsr = (Icsr::Bits(0) with { pendsvset = 1 }).bits
 
     start_first(*self, sp: usize) -> never
-        scb().shpr3 = (scb().shpr3 & 0x0000_ffff) | (KERNEL_HANDLER_PRIORITY << 16) | (KERNEL_HANDLER_PRIORITY << 24)
+        scb().shpr3.pendsv = KERNEL_HANDLER_PRIORITY
+        scb().shpr3.systick = KERNEL_HANDLER_PRIORITY
         asm
             [thumb]
                 "dsb"

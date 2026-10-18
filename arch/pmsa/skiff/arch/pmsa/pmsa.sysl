@@ -28,23 +28,55 @@ private span(r: Region) -> Result[(u64, u64), RegionError]
     if end > 0x1_0000_0000 then return Err(Wraps)
     Ok((start, end))
 
+// The registers both architectures share, at 0xE000_ED90 and 0xE000_ED94.
+
+// MPU_TYPE: how many regions the unit has.
+@packed
+struct MpuType
+    separate: volatile u1
+    _: volatile u7
+    dregion: volatile u8
+    iregion: volatile u8
+    _: volatile u8
+
+// MPU_CTRL.
+@packed
+struct MpuCtrl
+    enable: volatile u1
+    hfnmiena: volatile u1           // the regions still hold in HardFault and NMI handlers
+    privdefena: volatile u1         // privileged code sees the default map where no region says otherwise
+    _: volatile u29
+
 // PMSAv7 (Armv7-M Architecture Reference Manual B3.5): RBAR and RASR.
 
-const V7_RASR_ENABLE: u32 = 1 << 0
-const V7_RASR_XN: u32 = 1 << 28
-private const V7_AP_SHIFT: u32 = 24
-private const V7_SRD_SHIFT: u32 = 8
-private const V7_SIZE_SHIFT: u32 = 1
+@packed
+struct V7Rbar
+    region: u4
+    valid: u1                       // take the region number from `region`, not from RNR
+    addr: u27                       // the base's bits 5-31
 
-// TEX, S, C and B (bits 16-21) for each kind of memory.
-const V7_NORMAL_WRITE_BACK: u32 = (0b001 << 19) | (1 << 17) | (1 << 16)    // TEX 001, C, B
-const V7_NORMAL_WRITE_THROUGH: u32 = 1 << 17                               // TEX 000, C
-const V7_DEVICE: u32 = (1 << 18) | (1 << 16)                               // TEX 000, S, B: shareable device
+// SIZE says the region is 2^(size + 1) bytes; SRD switches off its eighths, one bit each; TEX, S, C and B
+// are the kind of memory; AP is the access; XN forbids execution.
+@packed
+struct V7Rasr
+    enable: u1
+    size: u5
+    _: u2
+    srd: u8
+    b: u1
+    c: u1
+    s: u1
+    tex: u3
+    _: u2
+    ap: u3
+    _: u1
+    xn: u1
+    _: u3
 
 // AP for each access.
-const V7_AP_PRIVILEGED_RW_USER_RO: u32 = 0b010
-const V7_AP_RW: u32 = 0b011
-const V7_AP_RO: u32 = 0b110
+private const V7_AP_PRIVILEGED_RW_USER_RO: u3 = 0b010
+private const V7_AP_RW: u3 = 0b011
+private const V7_AP_RO: u3 = 0b110
 
 // The smallest PMSAv7 region: 32 bytes. Only a region of 256 bytes or more has subregions, eight of
 // them.
@@ -62,7 +94,7 @@ encode_v7(r: Region) -> Result[Slot, RegionError]
         log += 1
     val size = 1u64 << u64(log)
     val block = start & ~(size - 1)
-    var srd: u32 = 0
+    var srd: u8 = 0
     if start != block || end != block + size
         if log < V7_SUBREGION_LOG then return Err(NotPowerOfTwo)
         val eighth = size >> 3
@@ -70,30 +102,42 @@ encode_v7(r: Region) -> Result[Slot, RegionError]
         val first = u32((start - block) / eighth)
         val last = u32((end - block) / eighth)
         for k in 0u32..<8
-            if k < first || k >= last then srd |= 1u32 << k
-    val (ap, kind, xn) = r.access match
-        Read -> (V7_AP_PRIVILEGED_RW_USER_RO, V7_NORMAL_WRITE_BACK, V7_RASR_XN)
-        ReadWrite -> (V7_AP_RW, V7_NORMAL_WRITE_BACK, V7_RASR_XN)
-        Execute -> (V7_AP_RO, V7_NORMAL_WRITE_THROUGH, 0u32)
-        Device -> (V7_AP_RW, V7_DEVICE, V7_RASR_XN)
-    val rasr = xn | (ap << V7_AP_SHIFT) | kind | (srd << V7_SRD_SHIFT) | ((log - 1) << V7_SIZE_SHIFT) | V7_RASR_ENABLE
-    Ok(Slot(u32(block), rasr))
+            if k < first || k >= last then srd |= u8(1u32 << k)
+    val held = V7Rasr::Bits(0) with { enable = 1, size = u5(log - 1), srd = srd, xn = 1 }
+    // Normal write-back memory is TEX 001 with C and B; write-through is TEX 000 with C; shareable
+    // device memory is TEX 000 with S and B.
+    val rasr = r.access match
+        Read -> held with { ap = V7_AP_PRIVILEGED_RW_USER_RO, tex = 0b001, c = 1, b = 1 }
+        ReadWrite -> held with { ap = V7_AP_RW, tex = 0b001, c = 1, b = 1 }
+        Execute -> held with { ap = V7_AP_RO, c = 1, xn = 0 }
+        Device -> held with { ap = V7_AP_RW, s = 1, b = 1 }
+    Ok(Slot(u32(block), rasr.bits))
 
 // PMSAv8 (Armv8-M Architecture Reference Manual B3.9): RBAR and RLAR, with the memory kinds in MAIR0.
 
 private const V8_GRANULE: u64 = 32
-const V8_RBAR_XN: u32 = 1 << 0
-private const V8_AP_SHIFT: u32 = 1
-const V8_RLAR_ENABLE: u32 = 1 << 0
-private const V8_ATTR_SHIFT: u32 = 1
+
+@packed
+struct V8Rbar
+    xn: u1
+    ap: u2
+    sh: u2                          // shareability
+    base: u27                       // the base's bits 5-31
+
+@packed
+struct V8Rlar
+    enable: u1
+    attrindx: u3                    // which of MAIR0's attributes the memory has
+    _: u1
+    limit: u27                      // bits 5-31 of the address of the region's last 32 bytes
 
 // AP for each access.
-const V8_AP_RW: u32 = 0b01        // read-write, privileged or not
-const V8_AP_RO: u32 = 0b11        // read-only, privileged or not
+private const V8_AP_RW: u2 = 0b01        // read-write, privileged or not
+private const V8_AP_RO: u2 = 0b11        // read-only, privileged or not
 
 // The MAIR0 attribute indices, and MAIR0 itself: normal write-back memory, then device memory.
-const V8_ATTR_NORMAL: u32 = 0
-const V8_ATTR_DEVICE: u32 = 1
+private const V8_ATTR_NORMAL: u3 = 0
+private const V8_ATTR_DEVICE: u3 = 1
 const V8_MAIR0: u32 = 0xff | (0x04 << 8)     // normal: write-back, read and write allocate; device: nGnRE
 
 // How a PMSAv8 unit holds `r`: its base and its limit (the address of its last 32 bytes). Refused
@@ -101,11 +145,12 @@ const V8_MAIR0: u32 = 0xff | (0x04 << 8)     // normal: write-back, read and wri
 encode_v8(r: Region) -> Result[Slot, RegionError]
     val (start, end) = span(r)?
     if start % V8_GRANULE != 0 || end % V8_GRANULE != 0 then return Err(Unaligned)
-    val (ap, attr, xn) = r.access match
-        Read -> (V8_AP_RO, V8_ATTR_NORMAL, V8_RBAR_XN)
-        ReadWrite -> (V8_AP_RW, V8_ATTR_NORMAL, V8_RBAR_XN)
-        Execute -> (V8_AP_RO, V8_ATTR_NORMAL, 0u32)
-        Device -> (V8_AP_RW, V8_ATTR_DEVICE, V8_RBAR_XN)
-    val rbar = u32(start) | (ap << V8_AP_SHIFT) | xn
-    val rlar = u32(end - V8_GRANULE) | (attr << V8_ATTR_SHIFT) | V8_RLAR_ENABLE
-    Ok(Slot(rbar, rlar))
+    val base = V8Rbar::Bits(u32(start)) with { xn = 1 }
+    val rbar = r.access match
+        Read -> base with { ap = V8_AP_RO }
+        ReadWrite -> base with { ap = V8_AP_RW }
+        Execute -> base with { ap = V8_AP_RO, xn = 0 }
+        Device -> base with { ap = V8_AP_RW }
+    val attr = if r.access == Device then V8_ATTR_DEVICE else V8_ATTR_NORMAL
+    val rlar = V8Rlar::Bits(u32(end - V8_GRANULE)) with { attrindx = attr, enable = 1 }
+    Ok(Slot(rbar.bits, rlar.bits))

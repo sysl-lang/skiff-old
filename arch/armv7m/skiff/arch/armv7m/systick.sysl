@@ -13,7 +13,7 @@ systick_start(cycles: u32)
     t.csr = 0
     t.rvr = cycles - 1
     t.cvr = 0
-    t.csr = CSR_ENABLE | CSR_TICKINT | CSR_CLKSOURCE
+    t.csr = (Csr::Bits(0) with { enable = 1, tickint = 1, clksource = 1 }).bits
 
 // Where SysTick is in the current tick: it counts down from `systick_period() - 1` to 0. Two readings
 // within one tick differ by the cycles between them.

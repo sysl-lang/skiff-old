@@ -81,16 +81,17 @@ private const FPCCR_LSPACT: u32 = 1 << 0
 @export("skiff_fault_entry")
 fault_entry(frame: *u32, exception: u32, exc_return: u32) -> usize
     val s = scb()
+    val status = Cfsr::Bits(s.cfsr)
     val guarded = exception == MEMMANAGE && protection_on()
-    val limited = exception == USAGEFAULT && (s.cfsr & CFSR_STKOF) != 0
+    val limited = exception == USAGEFAULT && status.stkof == 1
     val unprivileged = exception >= MEMMANAGE && exception <= USAGEFAULT && kernel.running_unprivileged()
     if (exc_return & EXC_RETURN_PSP) != 0 && (guarded || limited || unprivileged)
         var task = kernel.running_task()
         // A frame the processor could not push lies in the guard or outside what the task may write, and
         // reading it could fault again; one that would have crossed a stack limit was never pushed.
-        val readable = !limited && (s.cfsr & CFSR_MSTKERR) == 0 && usize(frame) >= stack_guard(task.stack) + STACK_GUARD_BYTES
-        var f = Fault(exception, if readable then frame[6] else 0, if readable then frame[5] else 0, s.cfsr, s.hfsr, s.mmfar, s.bfar)
-        s.cfsr = s.cfsr       // the status bits clear when written with ones
+        val readable = !limited && status.mstkerr == 0 && usize(frame) >= stack_guard(task.stack) + STACK_GUARD_BYTES
+        var f = Fault(exception, if readable then frame[6] else 0, if readable then frame[5] else 0, status.bits, s.hfsr, s.mmfar, s.bfar)
+        s.cfsr = status.bits       // the status bits clear when written with ones
         board_task_fault(&f, &task)
         kernel.stop_running()
         drop_lazy_fpu_state()
@@ -122,7 +123,8 @@ private stopped_task() -> never
 // processor could not push a frame, or the address that faulted is in the stack's guard.
 stack_overflow(f: *Fault, task: *kernel.TaskInfo) -> bool
     val g = stack_guard(task.stack)
-    (f.cfsr & (CFSR_STKOF | CFSR_MSTKERR)) != 0 || ((f.cfsr & CFSR_MMARVALID) != 0 && f.mmfar >= u32(g) && f.mmfar < u32(g + STACK_GUARD_BYTES))
+    val status = Cfsr::Bits(f.cfsr)
+    status.stkof == 1 || status.mstkerr == 1 || (status.mmarvalid == 1 && f.mmfar >= u32(g) && f.mmfar < u32(g + STACK_GUARD_BYTES))
 
 // Write a task its protection stopped to `m`'s console: `skiff: task <name> overflowed its stack`,
 // `skiff: task <name> broke its memory protection`, or for a trap the kernel refused to take (calls.sysl)
@@ -137,7 +139,7 @@ report_task_fault[M: Machine](f: *Fault, task: *kernel.TaskInfo, m: *M)
     else
         m.write(" broke its memory protection\n".bytes)
     labelled(m, "cfsr", f.cfsr)
-    if (f.cfsr & CFSR_MMARVALID) != 0 then labelled(m, "mmfar", f.mmfar)
+    if Cfsr::Bits(f.cfsr).mmarvalid == 1 then labelled(m, "mmfar", f.mmfar)
 
 // The exception's name, or "" for a number with none here.
 private exception_name(n: u32) -> string = n match
@@ -165,8 +167,9 @@ report[M: Machine](f: *Fault, m: *M)
         m.write("\n".bytes)
     labelled(m, "cfsr", f.cfsr)
     labelled(m, "hfsr", f.hfsr)
-    if (f.cfsr & CFSR_MMARVALID) != 0 then labelled(m, "mmfar", f.mmfar)
-    if (f.cfsr & CFSR_BFARVALID) != 0 then labelled(m, "bfar", f.bfar)
+    val status = Cfsr::Bits(f.cfsr)
+    if status.mmarvalid == 1 then labelled(m, "mmfar", f.mmfar)
+    if status.bfarvalid == 1 then labelled(m, "bfar", f.bfar)
     labelled(m, "pc", f.pc)
     labelled(m, "lr", f.lr)
 

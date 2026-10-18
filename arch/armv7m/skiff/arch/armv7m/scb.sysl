@@ -3,19 +3,25 @@ module skiff.arch.armv7m
 // The System Control Block, the SysTick timer and the NVIC: the registers every Armv7-M core has at the
 // same addresses (Armv7-M Architecture Reference Manual, B3.2-B3.4). The register blocks are private to
 // the module: the rest of skiff reaches them through the functions here and in its sibling files.
+//
+// A register whose fields may be written one at a time is a bitfield struct with volatile fields, and
+// writing a field reads the register and writes it back. A register where that read or write has an
+// effect of its own (a bit that clears when read, or acts when written with a one) stays a `volatile
+// u32`, and its bitfield struct is a value: built whole and written in one store, or decoded from one
+// load.
 
 private[armv7m]struct Scb
     cpuid: volatile u32         // 0xE000_ED00
-    icsr: volatile u32          // 0x04
+    icsr: volatile u32          // 0x04 interrupt control and state (`Icsr`; its bits act when written)
     vtor: volatile u32          // 0x08
     aircr: volatile u32         // 0x0c
     scr: volatile u32           // 0x10
     ccr: volatile u32           // 0x14
     shpr1: volatile u32         // 0x18
     shpr2: volatile u32         // 0x1c
-    shpr3: volatile u32         // 0x20
-    shcsr: volatile u32         // 0x24 system handler control and state
-    cfsr: volatile u32          // 0x28 configurable fault status: MMFSR, BFSR, UFSR
+    shpr3: Shpr3                // 0x20
+    shcsr: Shcsr                // 0x24 system handler control and state
+    cfsr: volatile u32          // 0x28 configurable fault status (`Cfsr`; its bits clear when written with ones)
     hfsr: volatile u32          // 0x2c HardFault status
     dfsr: volatile u32          // 0x30
     mmfar: volatile u32         // 0x34 MemManage fault address, when CFSR.MMARVALID
@@ -27,18 +33,92 @@ private[armv7m]struct Scb
 private[armv7m]const SCB: usize = 0xE000_ED00
 private[armv7m]scb() -> *Scb = ptr_cast(SCB)
 
-private[armv7m]const SHCSR_MEMFAULTENA: u32 = 1 << 16
-private[armv7m]const SHCSR_BUSFAULTENA: u32 = 1 << 17
-private[armv7m]const SHCSR_USGFAULTENA: u32 = 1 << 18
+// ICSR: the bits that pend and unpend PendSV, SysTick and NMI act when written with a one; the rest read
+// what is active and pending.
+@packed
+private[armv7m]struct Icsr
+    vectactive: u9
+    _: u2
+    rettobase: u1
+    vectpending: u9
+    _: u1
+    isrpending: u1
+    isrpreempt: u1
+    _: u1
+    pendstclr: u1
+    pendstset: u1
+    pendsvclr: u1
+    pendsvset: u1
+    _: u2
+    nmipendset: u1
 
-// CFSR bits a report reads.
-private[armv7m]const CFSR_MSTKERR: u32 = 1 << 4      // a MemManage fault pushing an exception frame
-private[armv7m]const CFSR_MMARVALID: u32 = 1 << 7
-private[armv7m]const CFSR_BFARVALID: u32 = 1 << 15
-private[armv7m]const CFSR_STKOF: u32 = 1 << 20       // Armv8-M: a stack crossed its limit register
+// SHPR3: the priorities of PendSV and SysTick, a byte each.
+@packed
+private[armv7m]struct Shpr3
+    debugmonitor: volatile u8
+    _: volatile u8
+    pendsv: volatile u8
+    systick: volatile u8
+
+// SHCSR: which of the configurable faults have their own handlers, and which handlers are active or
+// pending.
+@packed
+private[armv7m]struct Shcsr
+    memfaultact: volatile u1
+    busfaultact: volatile u1
+    hardfaultact: volatile u1       // Armv8-M
+    usgfaultact: volatile u1
+    securefaultact: volatile u1     // Armv8-M
+    nmiact: volatile u1             // Armv8-M
+    _: volatile u1
+    svcallact: volatile u1
+    monitoract: volatile u1
+    _: volatile u1
+    pendsvact: volatile u1
+    systickact: volatile u1
+    usgfaultpended: volatile u1
+    memfaultpended: volatile u1
+    busfaultpended: volatile u1
+    svcallpended: volatile u1
+    memfaultena: volatile u1
+    busfaultena: volatile u1
+    usgfaultena: volatile u1
+    securefaultena: volatile u1     // Armv8-M
+    securefaultpended: volatile u1  // Armv8-M
+    hardfaultpended: volatile u1    // Armv8-M
+    _: volatile u10
+
+// CFSR: MMFSR (MemManage), BFSR (BusFault) and UFSR (UsageFault), a fault's status as a report reads it.
+@packed
+struct Cfsr
+    iaccviol: u1
+    daccviol: u1
+    _: u1
+    munstkerr: u1
+    mstkerr: u1                     // a MemManage fault pushing an exception frame
+    mlsperr: u1
+    _: u1
+    mmarvalid: u1                   // MMFAR holds the address
+    ibuserr: u1
+    preciserr: u1
+    impreciserr: u1
+    unstkerr: u1
+    stkerr: u1
+    lsperr: u1
+    _: u1
+    bfarvalid: u1                   // BFAR holds the address
+    undefinstr: u1
+    invstate: u1
+    invpc: u1
+    nocp: u1
+    stkof: u1                       // Armv8-M: a stack crossed its limit register
+    _: u3
+    unaligned: u1
+    divbyzero: u1
+    _: u6
 
 private[armv7m]struct SysTick
-    csr: volatile u32           // 0xE000_E010 control and status
+    csr: volatile u32           // 0xE000_E010 control and status (`Csr`; COUNTFLAG clears when read)
     rvr: volatile u32           // 0x14 reload value
     cvr: volatile u32           // 0x18 current value
     calib: volatile u32         // 0x1c
@@ -46,9 +126,14 @@ private[armv7m]struct SysTick
 private[armv7m]const SYSTICK: usize = 0xE000_E010
 private[armv7m]systick() -> *SysTick = ptr_cast(SYSTICK)
 
-private[armv7m]const CSR_ENABLE: u32 = 1 << 0
-private[armv7m]const CSR_TICKINT: u32 = 1 << 1
-private[armv7m]const CSR_CLKSOURCE: u32 = 1 << 2      // the processor clock, not the external reference
+@packed
+private[armv7m]struct Csr
+    enable: u1
+    tickint: u1
+    clksource: u1                   // the processor clock, not the external reference
+    _: u13
+    countflag: u1
+    _: u15
 
 // One NVIC register: each of ISER, ICER and ICPR is an array of these, one bit per interrupt.
 private[armv7m]struct Reg
