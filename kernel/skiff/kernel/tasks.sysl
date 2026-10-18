@@ -333,8 +333,7 @@ stop_running()
 stopped(i: usize) -> bool = scheduler.tasks[i].state == TaskState.Stopped
 
 // Hold off the interrupts that use the kernel, from a task or from an interrupt handler. Before `run`
-// there are no tasks to protect and nothing is masked. Every kernel call begins and ends with these, so
-// they are always inlined: the port's `mask` and `restore` are the only calls left.
+// there are no tasks to protect and nothing is masked.
 private[kernel] enter() -> u32 = port match
     Some(p) -> p.mask()
     None -> 0
