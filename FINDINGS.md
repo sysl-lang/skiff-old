@@ -558,8 +558,9 @@ A finding is fixed in sysl, and the entry then says which release fixed it.
   `volatile` "means a volatile access of the container". The device sees exactly one load and one
   store, as it should; the copy `with` works on is a value and should be an ordinary one, folded and
   kept in a register.
-- **Status:** accepted by `sysl` 2026-10-18 as a codegen bug; ships in 0.3.0.
-- **What skiff does:** nothing; the code is correct and is what it would be after the fix.
+- **Status:** fixed in 0.2.5: the repro is `ldr` / `orr.w` / `str`, and `Bits(0) with { … }` folds to
+  one constant store.
+- **What skiff does:** nothing; the code was correct before the fix and is unchanged by it.
 
 ## 14. `@disjoint` naming `self` is refused with a message about an empty list
 
@@ -590,8 +591,8 @@ A finding is fixed in sysl, and the entry then says which release fixed it.
   `&T`, `[]T` and `[]const T`", and a name that is not a parameter "is refused where it is written".
   `*self` is a `*T`. Either `self` may be named, or the refusal should say a receiver is not a named
   parameter; the message about an empty form describes neither.
-- **Status:** accepted by `sysl` 2026-10-18: the message is fixed in 0.3.0. Whether a receiver may be
-  named is a design question for the user.
+- **Status:** fixed in 0.2.5. The user decided `@disjoint(data)` is the form; naming `self` is
+  refused with a message saying the receiver is already covered.
 - **What skiff does:** `@disjoint(data)` and `@disjoint(buf)`, which by the same section already keep
   the view apart from "any other pointer the body uses", `self` included: the promise wanted, spelled
   as the reference spells it.
