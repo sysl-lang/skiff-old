@@ -27,14 +27,14 @@ struct StreamPort
         for k in 0..<self.feed[j]
             bytes[k] = self.next + u8(k)
         self.stream match
-            Some(s) ->
-                if self.feed[j] > 0 then self.next += u8(s.send_now(bytes[0..<self.feed[j]]))
-                if self.drain[j] > 0 then self.drained += s.receive_now(out[0..<self.drain[j]])
+            Some(buf) ->
+                if self.feed[j] > 0 then self.next += u8(buf.send_now(bytes[0..<self.feed[j]]))
+                if self.drain[j] > 0 then self.drained += buf.receive_now(out[0..<self.drain[j]])
             None -> ()
         self.messages match
-            Some(m) ->
-                if self.feed[j] > 0 && m.send_now(bytes[0..<self.feed[j]]) then self.next += u8(self.feed[j])
-                if self.drain[j] > 0 then self.drained += m.receive_now(out)
+            Some(msgs) ->
+                if self.feed[j] > 0 && msgs.send_now(bytes[0..<self.feed[j]]) then self.next += u8(self.feed[j])
+                if self.drain[j] > 0 then self.drained += msgs.receive_now(out)
             None -> ()
 
 impl Port for StreamPort
@@ -68,6 +68,12 @@ impl Port for StreamPort
 
 private stream_port() -> StreamPort = StreamPort(0, 0, false, 100, [0, 0], [0, 0], [0, 0], 1, 0, None, None)
 
+// The port the kernel keeps for the length of a test lives in module storage, since the kernel holds
+// its address past the test's own frame; each test starts it afresh.
+private var p = stream_port()
+private var s = new_stream(1)
+private var m = new_messages()
+
 private new_stream(trigger: usize) -> StreamBuffer[8] = StreamBuffer([0; 8], 0, 0, trigger)
 
 private new_messages() -> MessageBuffer[16] = MessageBuffer(StreamBuffer([0; 16], 0, 0, 1))
@@ -95,7 +101,7 @@ private counts_up(got: []const u8, first: u8, count: usize) -> bool
 
 @test("bytes come out in the order they went in, across the end of the ring")
 stream_wraps()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var s = new_stream(1)
     var out: [8]u8 = [0; 8]
@@ -120,9 +126,9 @@ stream_wraps()
 
 @test("a reader waits for the trigger level, not for the first byte")
 trigger_level()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
-    var s = new_stream(4)
+    s = new_stream(4)
     p.stream = Some(&s)
     val start = ticks()
     p.at = [start + 2, start + 5]
@@ -136,9 +142,9 @@ trigger_level()
 
 @test("a reader below the trigger level at its timeout has what there is")
 trigger_times_out()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
-    var s = new_stream(4)
+    s = new_stream(4)
     p.stream = Some(&s)
     val start = ticks()
     p.at = [start + 2, 0]
@@ -151,7 +157,7 @@ trigger_times_out()
 
 @test("a reader at or above the trigger level, or with a timeout of 0, does not wait")
 no_wait_when_ready()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var s = new_stream(3)
     var out: [8]u8 = [0; 8]
@@ -166,7 +172,7 @@ no_wait_when_ready()
 
 @test("nothing to receive and no room to send: both time out on their tick having moved nothing")
 stream_times_out()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var s = new_stream(1)
     var out: [8]u8 = [0; 8]
@@ -185,9 +191,9 @@ stream_times_out()
 
 @test("a send writes what fits, and waits for room for the rest")
 partial_sends()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
-    var s = new_stream(1)
+    s = new_stream(1)
     p.stream = Some(&s)
     var out: [8]u8 = [0; 8]
     assert_eq(s.send_now([1, 2, 3, 4, 5]), 5)
@@ -211,7 +217,7 @@ partial_sends()
 
 @test("the trigger level is 1 to N, and lowering it to what is there wakes the reader")
 set_trigger()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1, 3])
     var s = new_stream(4)
     assert(!s.set_trigger(9), "above N")
@@ -229,7 +235,7 @@ set_trigger()
 
 @test("reset empties the ring, but not while a task waits on it")
 stream_reset()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1, 2])
     var s = new_stream(1)
     assert_eq(s.send_now([1, 2, 3, 4, 5, 6, 7, 8]), 8)
@@ -245,7 +251,7 @@ stream_reset()
 
 @test("from an interrupt handler, a send wakes the reader at the trigger level with one switch")
 stream_from_an_interrupt()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1, 3])
     var s = new_stream(3)
     block_as(1, usize(&s))
@@ -263,7 +269,7 @@ stream_from_an_interrupt()
 
 @test("from an interrupt handler, waking a lower reader or a lower writer asks for no switch")
 stream_from_an_interrupt_lower()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [2, 1, 3])
     var s = new_stream(1)
     block_as(1, usize(&s))
@@ -278,7 +284,7 @@ stream_from_an_interrupt_lower()
 
 @test("messages come out whole and in order, their prefixes and bodies across the end of the ring")
 messages_wrap()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var m = new_messages()
     var msg: [12]u8 = [0; 12]
@@ -301,7 +307,7 @@ messages_wrap()
 
 @test("two messages queued behind each other across the end of the ring stay apart")
 messages_queue()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var m = new_messages()
     var out: [12]u8 = [0; 12]
@@ -320,7 +326,7 @@ messages_queue()
 
 @test("a buffer too short for the next message receives nothing and leaves it there")
 message_too_short()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var m = new_messages()
     assert(m.send_now([1, 2, 3, 4, 5]), "sent")
@@ -339,7 +345,7 @@ message_too_short()
 
 @test("a message longer than the buffer could hold, or empty, is refused at once")
 message_oversize()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
     var m = new_messages()
     var big: [13]u8 = [7; 13]
@@ -356,9 +362,9 @@ message_oversize()
 
 @test("message waits time out having moved nothing, and a send waits for room for all of it")
 message_waits()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
-    var m = new_messages()
+    m = new_messages()
     p.messages = Some(&m)
     var out: [12]u8 = [0; 12]
     val start = ticks()
@@ -381,9 +387,9 @@ message_waits()
 
 @test("a message receive waits for a message, and is woken by one sent from an interrupt")
 message_receive_waits()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [1])
-    var m = new_messages()
+    m = new_messages()
     p.messages = Some(&m)
     val start = ticks()
     p.at = [start + 4, 0]
@@ -395,7 +401,7 @@ message_receive_waits()
 
 @test("from an interrupt handler, a message wakes a higher reader with one switch, a lower with none")
 messages_from_an_interrupt()
-    var p = stream_port()
+    p = stream_port()
     setup(&p, [2, 3, 1])
     var m = new_messages()
     block_as(1, usize(&m.stream))

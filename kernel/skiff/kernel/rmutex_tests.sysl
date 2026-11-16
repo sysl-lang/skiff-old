@@ -30,7 +30,7 @@ impl Port for MutexPort
         val me = scheduler.running
         while scheduler.tasks[me].state == TaskState.Blocked && n < self.limit
             tick()
-            val due = ticks() - self.at
+            val due = ticks() -% self.at
             if self.at != 0 && due < self.gives
                 scheduler.running = self.giver
                 val p = scheduler.tasks[self.giver].priority
@@ -56,6 +56,11 @@ impl Port for MutexPort
 
 private new_mutex() -> RecursiveMutex = RecursiveMutex(Mutex(NO_OWNER), 0)
 
+// The mutex and the port the kernel keeps for the length of a test live in module storage, since the
+// kernel holds the port's address past the test's own frame; each test starts them afresh.
+private var m = new_mutex()
+private var p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
+
 // The kernel's table, emptied, with a task per entry of `priorities`; task 0 runs, through `p`.
 private setup(p: *MutexPort, priorities: []const u8)
     scheduler = empty_scheduler()
@@ -73,8 +78,8 @@ private hold_as(m: *RecursiveMutex, i: usize, depth: u32)
 
 @test("the owner takes it again and again, and only the last give releases it")
 nested_takes()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
     setup(&p, [1, 1])
     assert(m.take(0), "free")
     assert(m.take(0), "again")
@@ -96,8 +101,8 @@ nested_takes()
 
 @test("another task cannot have it until the owner's gives balance its takes")
 released_at_zero()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
     setup(&p, [1, 1])
     hold_as(&m, 1, 2)
     assert(!m.take(0), "held at depth 2")
@@ -114,8 +119,8 @@ released_at_zero()
 
 @test("a give by a task that does not hold it is refused and changes nothing")
 not_owner()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
     setup(&p, [1, 1])
     hold_as(&m, 1, 2)
     assert(!m.give(), "task 0 does not hold it")
@@ -126,8 +131,8 @@ not_owner()
 
 @test("a take times out on its tick when the owner keeps it, leaving it as it was")
 take_times_out()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 0, 0, 255, &m)
     setup(&p, [1, 1])
     hold_as(&m, 1, 2)
     val start = ticks()
@@ -141,8 +146,8 @@ take_times_out()
 
 @test("a waiter has it only after the final give, and then holds it at depth one")
 waiter_after_final_give()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 1, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 1, 0, 255, &m)
     setup(&p, [1, 1])
     hold_as(&m, 1, 3)
     val start = ticks()
@@ -162,8 +167,8 @@ waiter_after_final_give()
 
 @test("a waiter raises a nested owner for every give, and the owner drops back on the last")
 inherits_while_nested()
-    var m = new_mutex()
-    var p = MutexPort(0, false, 100, 0, 0, 1, 0, 255, &m)
+    m = new_mutex()
+    p = MutexPort(0, false, 100, 0, 0, 1, 0, 255, &m)
     setup(&p, [3, 1])
     hold_as(&m, 1, 3)
     val start = ticks()

@@ -48,6 +48,10 @@ impl Port for ClockPort
 
 private clock_port() -> ClockPort = ClockPort(0, 0, false, 100, 0, 0, 0)
 
+// The port the kernel keeps for the length of a test lives in module storage, since the kernel holds
+// its address past the test's own frame; each test starts it afresh.
+private var p = clock_port()
+
 // The kernel's table, emptied, with a task per entry of `priorities`; task 0 runs, through `p`.
 private setup(p: *ClockPort, priorities: []const u8)
     scheduler = empty_scheduler()
@@ -64,7 +68,7 @@ private wait_as(i: usize)
 
 @test("set bits ors into the value, and a wait answers it and clears only the exit mask")
 set_bits()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     assert(notify(0, 0b0101, NotifyAction.SetBits), "sent")
     assert(notify(0, 0b0011, NotifyAction.SetBits), "sent again")
@@ -77,7 +81,7 @@ set_bits()
 
 @test("increment adds one whatever the value sent, and take counts down from it")
 increment_counts()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     assert(notify(0, 0, NotifyAction.Increment), "one")
     assert(notify(0, 40, NotifyAction.Increment), "two")
@@ -93,7 +97,7 @@ increment_counts()
 
 @test("take with clear answers the whole count and leaves 0")
 take_clears()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     for _ in 0..<5
         val _ = notify(0, 0, NotifyAction.Increment)
@@ -103,7 +107,7 @@ take_clears()
 
 @test("overwrite replaces the value, pending or not")
 overwrite()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     assert(notify(0, 0b1111, NotifyAction.SetBits), "bits")
     assert(notify(0, 7, NotifyAction.Overwrite), "overwritten while pending")
@@ -113,7 +117,7 @@ overwrite()
 
 @test("no-overwrite fails while a notification is pending, changing nothing")
 no_overwrite()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     assert(notify(0, 5, NotifyAction.NoOverwrite), "nothing pending: written")
     assert(!notify(0, 9, NotifyAction.NoOverwrite), "pending: refused")
@@ -124,7 +128,7 @@ no_overwrite()
 
 @test("a refused no-overwrite wakes nobody")
 no_overwrite_wakes_nobody()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1, 3])
     assert(notify(1, 0, NotifyAction.SetBits), "pending with a value of 0")
     wait_as(1)
@@ -134,7 +138,7 @@ no_overwrite_wakes_nobody()
 
 @test("the entry mask clears bits only when nothing is pending")
 clear_on_entry()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     scheduler.tasks[0].note = 0b1111
     assert(notify_wait(0b0011, 0, 0) == None, "nothing pending")
@@ -145,7 +149,7 @@ clear_on_entry()
 
 @test("a wait nobody answers times out on its tick and leaves the value as it was")
 wait_times_out()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     scheduler.tasks[0].note = 0b1010
     val start = ticks()
@@ -161,7 +165,7 @@ wait_times_out()
 
 @test("a notification during a wait ends it at once with the value, cleared by the exit mask")
 wait_is_notified()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     val start = ticks()
     p.at = start + 3
@@ -174,7 +178,7 @@ wait_is_notified()
 
 @test("a take waits while the count is 0 and takes one when notified")
 take_waits()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1])
     val start = ticks()
     p.at = start + 2
@@ -186,7 +190,7 @@ take_waits()
 
 @test("notifying a waiting task of higher priority asks for a switch; a lower one's does not")
 wake_preempts()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [2, 3, 1])
     wait_as(1)
     wait_as(2)
@@ -203,7 +207,7 @@ wake_preempts()
 
 @test("a notification only wakes a task waiting for one, not one blocked on something else")
 wakes_only_note_waiters()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1, 3])
     var s = Semaphore(0, 1)
     scheduler.running = 1
@@ -215,7 +219,7 @@ wakes_only_note_waiters()
 
 @test("from an interrupt handler, notify never blocks and asks for one switch to a higher waiter")
 from_an_interrupt()
-    var p = clock_port()
+    p = clock_port()
     setup(&p, [1, 3])
     wait_as(1)
     // A handler runs on the interrupted task's behalf with the kernel's interrupts held off.

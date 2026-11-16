@@ -221,7 +221,7 @@ start_period_zero_refused()
 across_the_wrap()
     var list = TimerList(null)
     val now: u32 = 0xffff_fff0
-    a.expiry = now + 0x20
+    a.expiry = now +% 0x20
     b.expiry = now + 0x8
     a.active = true
     b.active = true

@@ -26,7 +26,7 @@ private[kernel] wake_one(on: usize)
 // The ticks left until `deadline`, 0 once it has passed. `FOREVER` stays `FOREVER`.
 private[kernel] remaining(timeout: u32, deadline: u32) -> u32
     if timeout == FOREVER then return FOREVER
-    val left = i32(deadline - ticks())
+    val left = i32.wrap(deadline -% ticks())
     if left > 0 then u32(left) else 0
 
 // A counting semaphore, from 0 up to `max`.
@@ -143,7 +143,7 @@ struct Queue[T, const N: usize]
 
     // Add `item`, waiting up to `timeout` ticks for room. Answers whether it was added.
     send(*self, item: T, timeout: u32) -> bool
-        val deadline = ticks() + timeout
+        val deadline = ticks() +% timeout
         loop
             val state = enter()
             if self.len < N
@@ -160,7 +160,7 @@ struct Queue[T, const N: usize]
 
     // Take the oldest item, waiting up to `timeout` ticks for one.
     receive(*self, timeout: u32) -> Option[T]
-        val deadline = ticks() + timeout
+        val deadline = ticks() +% timeout
         loop
             val state = enter()
             if self.len > 0

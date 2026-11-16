@@ -95,10 +95,10 @@ struct TimerList
     // Add active timer `t`, whose `expiry` is set, as at tick `now`. An expiry up to 2^31 ticks before
     // `now` is overdue and comes before any that is not.
     insert(*self, t: *Timer, now: u32)
-        val due_in = i32(t.expiry - now)
+        val due_in = i32.wrap(t.expiry -% now)
         var before: *Timer = null
         var at = self.head
-        while at != null && i32(at.expiry - now) <= due_in
+        while at != null && i32.wrap(at.expiry -% now) <= due_in
             before = at
             at = at.next
         t.next = at
@@ -118,7 +118,7 @@ struct TimerList
     // Take out and answer the first timer whose expiry has come by tick `now`, or null if none has.
     take_due(*self, now: u32) -> *Timer
         val t = self.head
-        if t == null || i32(t.expiry - now) > 0 then return null
+        if t == null || i32.wrap(t.expiry -% now) > 0 then return null
         self.head = t.next
         t.next = null
         t
@@ -126,7 +126,7 @@ struct TimerList
     // The ticks from `now` to the first expiry: 0 if it has come, `FOREVER` with no active timer.
     wait_from(*self, now: u32) -> u32
         if self.head == null then return FOREVER
-        val left = i32(self.head.expiry - now)
+        val left = i32.wrap(self.head.expiry -% now)
         if left > 0 then u32(left) else 0
 
     // Run every timer whose expiry has come by tick `now`, soonest first: an auto-reload timer is put
@@ -154,7 +154,7 @@ struct TimerList
             TimerOp.Period -> t.period = c.period
             TimerOp.Start -> ()
         if t.period == 0 then panic("skiff: a timer's period must be above 0")
-        t.expiry = c.sent + t.period
+        t.expiry = c.sent +% t.period
         t.active = true
         self.insert(t, c.sent)
 

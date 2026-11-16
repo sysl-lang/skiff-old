@@ -117,7 +117,7 @@ alone_past_the_wrap()
     scheduler.tasks[2].base = 0
     scheduler.tasks[2].priority = 0
     for k in 1u32..4
-        hand.now = k * 0x8000_0000
+        hand.now = k *% 0x8000_0000
         tick()
         assert_eq(scheduler.running, 1)
     hand.now = 0x10

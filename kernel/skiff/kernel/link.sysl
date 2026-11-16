@@ -42,9 +42,9 @@ struct Ring[T, const N: usize]
     // waiting for it and should be rung.
     push(*self, item: T) -> Option[bool]
         val t = self.tail.load()
-        if t - self.head.load() == u32(N) then return None
+        if t -% self.head.load() == u32(N) then return None
         self.slots[usize(t % u32(N))] = item
-        self.tail.store(t + 1)
+        self.tail.store(t +% 1)
         Some(self.head.load() == t)
 
     // Take the oldest message, as the consumer, or `None` if there is none. `rung` says whether the
@@ -53,8 +53,8 @@ struct Ring[T, const N: usize]
         val h = self.head.load()
         if h == self.tail.load() then return None
         val item = self.slots[usize(h % u32(N))]
-        self.head.store(h + 1)
-        Some(Popped(item, self.tail.load() == h + u32(N)))
+        self.head.store(h +% 1)
+        Some(Popped(item, self.tail.load() == h +% u32(N)))
 
     // How many messages are waiting.
     waiting(*self) -> u32 = self.tail.load() - self.head.load()
@@ -109,5 +109,5 @@ struct Link[T, const N: usize]
 // time is up.
 private remaining(deadline: u32, timeout: u32) -> u32
     if timeout == FOREVER then return FOREVER
-    val left = i32(deadline - ticks())
+    val left = i32.wrap(deadline -% ticks())
     if left > 0 then u32(left) else 0

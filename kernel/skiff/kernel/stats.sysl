@@ -46,7 +46,7 @@ private[kernel] charge()
     counter match
         Some(c) ->
             val now = c.count()
-            scheduler.tasks[scheduler.running].run_time += u64(now - charged_at)
+            scheduler.tasks[scheduler.running].run_time += u64(now -% charged_at)
             charged_at = now
         None -> ()
 

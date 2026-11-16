@@ -156,11 +156,14 @@ private never_runs() -> never
 private var stack_one: [64]u32 = [0; 64]
 private var stack_two: [32]u32 = [0; 32]
 
+// The kernel keeps the protection unit after the test returns, so it lives in module storage.
+private var unit = Recorder(0, 0, 0)
+
 @test("a switch guards the stack of the task it switches to")
 switch_guards_the_next_stack()
     scheduler = empty_scheduler()
     var port = HostPort()
-    var unit = Recorder(0, 0, 0)
+    unit = Recorder(0, 0, 0)
     spawn(&port, stack_one, &never_runs, 1, "one")
     spawn(&port, stack_two, &never_runs, 1, "two")
     protect(&unit)

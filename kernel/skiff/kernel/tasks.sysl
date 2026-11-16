@@ -147,7 +147,7 @@ struct Scheduler
         t.state = TaskState.Blocked
         t.on = on
         t.timed = timeout != FOREVER
-        t.wake = now + timeout
+        t.wake = now +% timeout
         t.timed_out = false
 
     // The running task sleeps from tick `now` until tick `now + ticks`.
@@ -227,7 +227,7 @@ struct Scheduler
     tick(*self, now: u32) -> bool
         for i in 0..<self.count
             val t = &self.tasks[i]
-            if t.state == TaskState.Blocked && t.timed && i32(now - t.wake) >= 0
+            if t.state == TaskState.Blocked && t.timed && i32.wrap(now -% t.wake) >= 0
                 t.state = TaskState.Ready
                 t.timed_out = t.on != 0
                 t.on = 0
@@ -383,7 +383,7 @@ sleep(count: u32)
 // The running task sleeps until tick `tick`, and does not sleep at all if that tick has come. Ticks
 // compare modulo 2^32, so `tick` may be up to 2^31 - 1 ticks ahead.
 sleep_until(tick: u32)
-    val left = i32(tick - ticks())
+    val left = i32.wrap(tick -% ticks())
     if left > 0 then sleep(u32(left))
 
 // The running task stops for good: what a task with no more to do ends in, since a task never returns.
