@@ -1,6 +1,8 @@
 module skiff.kernel
 @tests
 
+import sysl.raw.ptr_cast
+
 // Pools, the heap and stack protection on the host, with no tasks running. The MPU itself, and a task
 // stopped by it, are the board's boot test.
 

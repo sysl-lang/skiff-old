@@ -1,6 +1,7 @@
 module skiff.arch.armv7m
 
 import skiff.kernel
+import sysl.raw.ptr_cast
 
 // Kernel calls through SVC: the port's half of kernel calls.sysl.
 //

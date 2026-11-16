@@ -1,5 +1,6 @@
 module board
 
+import sysl.raw.ptr_cast
 import skiff.arch.armv7m
 import skiff.chip.mps2
 import skiff.kernel

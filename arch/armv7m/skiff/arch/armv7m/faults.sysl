@@ -1,6 +1,7 @@
 module skiff.arch.armv7m
 
 import skiff.kernel
+import sysl.raw.ptr_cast
 import skiff.kernel.{Machine, write_hex}
 
 // Faults, and any exception skiff has no handler for yet, reported rather than hung on.

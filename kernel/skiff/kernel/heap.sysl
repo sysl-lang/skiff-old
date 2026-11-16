@@ -1,5 +1,6 @@
 module skiff.kernel
 
+import sysl.raw.ptr_cast
 import sysl.slices.align_up
 
 // A heap: blocks of any size carved from one region of memory the board gives it. It is optional — a

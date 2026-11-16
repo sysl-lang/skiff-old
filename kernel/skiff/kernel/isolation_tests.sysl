@@ -1,6 +1,8 @@
 module skiff.kernel
 @tests
 
+import sysl.raw.ptr_cast
+
 // Unprivileged tasks on the host: their maps, the buffer check, the switch's loads, the trap's frame,
 // and every call's checks. A protection unit stands in that is 32-byte granular, like PMSAv8, and
 // counts what it is asked to load. The kernel's `run` is never called, so nothing masks and nothing

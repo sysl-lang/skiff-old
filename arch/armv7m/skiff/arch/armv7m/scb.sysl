@@ -1,5 +1,7 @@
 module skiff.arch.armv7m
 
+import sysl.raw.ptr_cast
+
 // The System Control Block, the SysTick timer and the NVIC: the registers every Armv7-M core has at the
 // same addresses (Armv7-M Architecture Reference Manual, B3.2-B3.4). The register blocks are private to
 // the module: the rest of skiff reaches them through the functions here and in its sibling files.

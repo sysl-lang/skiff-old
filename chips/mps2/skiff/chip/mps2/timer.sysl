@@ -1,5 +1,6 @@
 module skiff.chip.mps2
 
+import sysl.raw.ptr_cast
 import sysl.sync.{Atomic, Ordering}
 
 // CMSDK APB timer 0, at 0x4000_0000 on interrupt 8: a 32-bit down-counter on the 25 MHz system clock
